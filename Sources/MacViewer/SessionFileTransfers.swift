@@ -30,6 +30,18 @@ struct SessionFileTransfer: Identifiable, Equatable {
         }
     }
 
+    /// Shown to AI agents in `read_chat`, so they can tell whether a file arrived.
+    var agentStatus: String {
+        switch state {
+        case .offered: "offered, not saved yet"
+        case .waiting: "waiting for the other computer to accept"
+        case .transferring: "transferring \(Int(fraction * 100))%"
+        case .completed: "completed"
+        case .canceled: "canceled"
+        case let .failed(reason): "failed: \(reason)"
+        }
+    }
+
     var fraction: Double { size > 0 ? min(1, Double(bytes) / Double(size)) : (state == .completed ? 1 : 0) }
 }
 

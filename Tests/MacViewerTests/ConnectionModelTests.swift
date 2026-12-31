@@ -555,6 +555,195 @@ struct ConnectionModelTests {
         model.disconnect()
     }
 
+    @Test("An agent sends a named file from the send folder and can follow its progress")
+    func agentSendsFile() async throws {
+        let defaults = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuite(defaults)) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacViewer-agent-send-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("echo".utf8).write(to: folder.appendingPathComponent("kvdebug.cmd"))
+
+        let adapter = ControlledAdapter()
+        let model = ConnectionModel(adapter: adapter, defaults: defaults,
+                                    credentials: ModelTestCredentials(), audioPlayer: ModelTestAudio())
+        defaults.set(true, forKey: AgentBridge.enabledKey)
+        defaults.set(false, forKey: AgentBridge.askFirstKey)
+        let agents = AgentBridge(model: model, defaults: defaults, sendFolder: folder)
+        let client = MCPClientInfo(name: "test", version: nil)
+        func send(_ name: String) async -> MCPToolResult {
+            await agents.callTool("send_file", arguments: ["name": .string(name)], client: client)
+        }
+
+        #expect(agents.allowFiles == false)
+        #expect(await send("kvdebug.cmd") == .error(MCPToolGate.filesDenied))
+        agents.allowFiles = true
+        #expect(await send("kvdebug.cmd").isError) // not connected yet
+
+        model.partnerID = "123456789"; model.password = "PIN"; model.connect()
+        try await settle { adapter.events.count == 1 }
+        adapter.events[0].yield(.connected(RemoteSessionInfo(partnerID: "123456789")))
+        try await settle { model.phase == .connected && model.tools.canTransferFiles }
+
+        #expect(await send("../kvdebug.cmd").isError)
+        #expect(adapter.sentFiles.isEmpty)
+
+        let sent = await send("kvdebug.cmd")
+        #expect(!sent.isError, "\(sent)")
+        #expect(adapter.sentFiles.map(\.path) == [folder.appendingPathComponent("kvdebug.cmd").path])
+        func chat() async -> String {
+            await agents.callTool("read_chat", arguments: .object([]), client: client).content.first?["text"]?.stringValue ?? ""
+        }
+        #expect(await chat() == "Me: kvdebug.cmd [file: waiting for the other computer to accept]")
+        model.tools.fileCompleted("file-1")
+        #expect(await chat() == "Me: kvdebug.cmd [file: completed]")
+
+        adapter.failNextFile = true
+        #expect(await send("kvdebug.cmd").isError)
+        model.disconnect()
+    }
+
+    @Test("An agent saves an offered file into the received folder")
+    func agentSavesFile() async throws {
+        let defaults = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuite(defaults)) }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacViewer-agent-save-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let adapter = ControlledAdapter()
+        let model = ConnectionModel(adapter: adapter, defaults: defaults,
+                                    credentials: ModelTestCredentials(), audioPlayer: ModelTestAudio())
+        defaults.set(true, forKey: AgentBridge.enabledKey)
+        defaults.set(false, forKey: AgentBridge.askFirstKey)
+        let agents = AgentBridge(model: model, defaults: defaults, receivedFolder: folder)
+        agents.allowFiles = true
+        let client = MCPClientInfo(name: "test", version: nil)
+        func save(_ arguments: JSONValue = .object([])) async -> MCPToolResult {
+            await agents.callTool("save_file", arguments: arguments, client: client)
+        }
+
+        model.partnerID = "123456789"; model.password = "PIN"; model.connect()
+        try await settle { adapter.events.count == 1 }
+        adapter.events[0].yield(.connected(RemoteSessionInfo(partnerID: "123456789")))
+        try await settle { model.phase == .connected && model.tools.canTransferFiles }
+        #expect(await save().isError) // nothing was offered
+
+        adapter.events[0].yield(.fileOffer(transferID: "a", name: "kv.log", size: 3))
+        adapter.events[0].yield(.fileOffer(transferID: "b", name: "../evil.txt", size: 3))
+        try await settle { model.tools.transfers.count == 2 }
+        #expect(await save().isError) // two offers: the name is needed
+        #expect(await save(["name": "other.log"]).isError)
+        #expect(adapter.acceptedFiles.isEmpty)
+
+        adapter.onAccept = { id in model.tools.fileCompleted(id) }
+        let saved = await save(["name": "kv.log"])
+        #expect(!saved.isError, "\(saved)")
+        #expect(saved.content.first?["text"]?.stringValue?.contains(folder.appendingPathComponent("kv.log").path) == true)
+
+        // The remaining offer has a hostile name; it must still land inside the folder.
+        #expect(await save().isError == false)
+        #expect(adapter.acceptedFiles.map { $0.deletingLastPathComponent().path } == [folder.path, folder.path])
+        model.disconnect()
+    }
+
+    @Test("Zoom returns the full-resolution region and leaves mouse coordinates alone")
+    func agentZooms() async throws {
+        let defaults = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuite(defaults)) }
+        let adapter = ControlledAdapter()
+        let model = ConnectionModel(adapter: adapter, defaults: defaults,
+                                    credentials: ModelTestCredentials(), audioPlayer: ModelTestAudio())
+        defaults.set(true, forKey: AgentBridge.enabledKey)
+        defaults.set(false, forKey: AgentBridge.askFirstKey)
+        let agents = AgentBridge(model: model, defaults: defaults)
+        let client = MCPClientInfo(name: "test", version: nil)
+        model.partnerID = "123456789"; model.password = "PIN"; model.connect()
+        try await settle { adapter.events.count == 1 }
+        adapter.events[0].yield(.connected(RemoteSessionInfo(partnerID: "123456789")))
+        adapter.events[0].yield(.frame(try makeFrame(width: 640, height: 400)))
+        try await settle { model.displayedFrame != nil }
+
+        _ = await agents.callTool("screenshot", arguments: ["max_width": .int(320)], client: client)
+        let zoomed = await agents.callTool("zoom", arguments: ["x": .int(10), "y": .int(20),
+                                                               "width": .int(100), "height": .int(50)], client: client)
+        #expect(!zoomed.isError, "\(zoomed)")
+        let data = try #require(Data(base64Encoded: zoomed.content.first?["data"]?.stringValue ?? ""))
+        let image = try #require(NSBitmapImageRep(data: data))
+        #expect(image.pixelsWide == 200 && image.pixelsHigh == 100)
+        let point = agents.remotePoint(x: 100, y: 50, for: client.sessionToken)
+        #expect(point.x == 200 && point.y == 100)
+
+        let outside = await agents.callTool("zoom", arguments: ["x": .int(400), "y": .int(0),
+                                                                "width": .int(10), "height": .int(10)], client: client)
+        #expect(outside.isError)
+        model.disconnect()
+    }
+
+    @Test("An agent switches Control and clipboard sharing only when allowed, and Stop undoes the sharing")
+    func agentSwitchesSessionOptions() async throws {
+        let defaults = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuite(defaults)) }
+        let adapter = ControlledAdapter()
+        let model = ConnectionModel(adapter: adapter, defaults: defaults,
+                                    credentials: ModelTestCredentials(), audioPlayer: ModelTestAudio())
+        defaults.set(true, forKey: AgentBridge.enabledKey)
+        defaults.set(false, forKey: AgentBridge.askFirstKey)
+        let agents = AgentBridge(model: model, defaults: defaults)
+        let client = MCPClientInfo(name: "test", version: nil)
+        func set(_ arguments: JSONValue) async -> MCPToolResult {
+            await agents.callTool("set_session_options", arguments: arguments, client: client)
+        }
+
+        #expect(agents.allowSwitches == false)
+        #expect(await set(["control": true]) == .error(MCPToolGate.switchDenied))
+        agents.allowSwitches = true
+        #expect(await set(["control": true]).isError) // not connected
+
+        model.partnerID = "123456789"; model.password = "PIN"; model.connect()
+        try await settle { adapter.events.count == 1 }
+        adapter.events[0].yield(.connected(RemoteSessionInfo(partnerID: "123456789", allowsRemoteInput: true)))
+        try await settle { model.phase == .connected && model.controlEnabled }
+        #expect(await set(.object([])).isError) // nothing to change
+
+        #expect(await set(["control": false]).isError == false)
+        #expect(model.controlEnabled == false)
+        #expect(await set(["control": true, "share_clipboard": true]).isError == false)
+        #expect(model.controlEnabled && model.tools.clipboardEnabled)
+        #expect(adapter.sharingRequests == [true])
+
+        agents.stopAgents()
+        try await settle { !model.tools.clipboardEnabled && !model.tools.isUpdatingClipboard }
+        #expect(adapter.sharingRequests == [true, false])
+        #expect(await set(["share_clipboard": true]) == .error(MCPToolGate.stoppedForSession))
+        model.disconnect()
+    }
+
+    @Test("A view-only partner cannot be controlled, and sharing the user turned on survives Stop")
+    func agentRespectsViewOnlyAndUserSharing() async throws {
+        let defaults = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: defaultsSuite(defaults)) }
+        let adapter = ControlledAdapter()
+        let model = ConnectionModel(adapter: adapter, defaults: defaults,
+                                    credentials: ModelTestCredentials(), audioPlayer: ModelTestAudio())
+        defaults.set(true, forKey: AgentBridge.enabledKey)
+        defaults.set(false, forKey: AgentBridge.askFirstKey)
+        defaults.set(true, forKey: AgentBridge.allowSwitchesKey)
+        let agents = AgentBridge(model: model, defaults: defaults)
+        let client = MCPClientInfo(name: "test", version: nil)
+        model.partnerID = "123456789"; model.password = "PIN"; model.connect()
+        try await settle { adapter.events.count == 1 }
+        adapter.events[0].yield(.connected(RemoteSessionInfo(partnerID: "123456789", allowsRemoteInput: false)))
+        try await settle { model.phase == .connected && model.tools.isActive }
+        let refused = await agents.callTool("set_session_options", arguments: ["control": true], client: client)
+        #expect(refused.isError && !model.controlEnabled)
+
+        model.tools.setClipboardEnabled(true) // the user's own choice
+        try await settle { model.tools.clipboardEnabled }
+        _ = await agents.callTool("set_session_options", arguments: ["share_clipboard": true], client: client)
+        agents.stopAgents()
+        #expect(model.tools.clipboardEnabled && !model.tools.isUpdatingClipboard)
+        model.disconnect()
+    }
+
     @Test("Monitor choice is remembered per partner and restored only while it exists")
     func monitorSelectionPersistence() async throws {
         let defaults = try isolatedDefaults()
@@ -859,6 +1048,25 @@ private final class ControlledAdapter: MacViewerSessionAdapter {
     }
 
     func disconnect() { disconnectCount += 1 }
+
+    var acceptedFiles: [URL] = []
+    var onAccept: (@MainActor (String) -> Void)?
+    func acceptFile(_ transferID: String, to destination: URL) async throws {
+        acceptedFiles.append(destination)
+        onAccept?(transferID)
+    }
+    var sharingRequests: [Bool] = []
+    func setClipboardSharing(_ enabled: Bool) async throws { sharingRequests.append(enabled) }
+    var sentFiles: [URL] = []
+    var failNextFile = false
+    func sendFile(_ url: URL) async throws -> String {
+        if failNextFile {
+            failNextFile = false
+            throw Failure.inputWrite
+        }
+        sentFiles.append(url)
+        return "file-\(sentFiles.count)"
+    }
 
     func sendCommand(_ message: RemoteControlCommands.Message, requiresControl: Bool) async throws {
         commands.append(message)

@@ -107,8 +107,10 @@ enum MCPTools {
     MacViewer controls a remote computer (usually Windows) over an UltraViewer-compatible session that the \
     user opened in the MacViewer app on this Mac. Typical loop: session_status → screenshot → click/type_text/press_keys \
     → screenshot to check the result. Mouse coordinates are pixels in the most recent screenshot image. \
-    Input only works while the user has Control switched on in the session window; if it is off, ask the user to turn it on. \
-    The ⌘/win key name sends the Windows key. Tools are refused while the user has Stopped AI agents for the session,     or when the permission the tool needs is turned off.
+    Input only works while Control is on in the session window; if it is off, use set_session_options, or ask the user when that is not allowed. \
+    The ⌘/win key name sends the Windows key. \
+    send_file sends only files that are already in the “MacViewer Send” folder in the user's home folder; \
+    save_file writes a file offered by the other computer into “MacViewer Received”. Use zoom to read small text. Tools are refused while the user has Stopped AI agents for the session,     or when the permission the tool needs is turned off.
     """
 
     static var names: Set<String> { Set(definitions.compactMap { $0["name"]?.stringValue }) }
@@ -141,6 +143,10 @@ enum MCPTools {
         return value
     }
 
+    private static func boolean(_ description: String) -> JSONValue {
+        ["type": "boolean", "description": .string(description)]
+    }
+
     private static func string(_ description: String, values: [String]? = nil) -> JSONValue {
         var value: JSONValue = ["type": "string", "description": .string(description)]
         if let values { value = value.setting("enum", to: .array(values.map { .string($0) })) }
@@ -161,6 +167,11 @@ enum MCPTools {
              "Returns the current remote screen as a JPEG. Coordinates for mouse tools refer to this image's pixels.",
              properties: [("max_width", integer("Scale the image down to at most this width. Default 1280.", minimum: 320))],
              readOnly: true),
+        tool("zoom", "Zoom into the screen",
+             "Returns part of the remote screen at full resolution, for reading small text. The region is given in the pixels of your latest screenshot. Mouse tools keep using that screenshot's coordinates.",
+             properties: [("x", integer("Left edge.")), ("y", integer("Top edge.")),
+                          ("width", integer("Width.", minimum: 1)), ("height", integer("Height.", minimum: 1))],
+             required: ["x", "y", "width", "height"], readOnly: true),
         tool("select_monitor", "Select monitor",
              "Shows one remote monitor (see session_status), or 0 for all monitors. Requires the view-screen permission.",
              properties: [("index", integer("Monitor index.", minimum: 0))], required: ["index"]),
@@ -194,6 +205,16 @@ enum MCPTools {
         tool("remote_action", "Remote action", "Sends Ctrl-Alt-Delete or locks the remote screen.",
              properties: [("action", string("The action.", values: ["ctrl_alt_delete", "lock_screen"]))],
              required: ["action"]),
+        tool("set_session_options", "Switch Control and clipboard sharing",
+             "Turns Control (mouse and keyboard) or clipboard sharing on or off for this session. While clipboard sharing is on, text copied on this Mac also reaches the other computer, so switch it off when done. Requires the switch permission.",
+             properties: [("control", boolean("Control on or off.")),
+                          ("share_clipboard", boolean("Clipboard sharing on or off."))]),
+        tool("send_file", "Send file",
+             "Offers a file to the remote computer. The file must be directly inside the “MacViewer Send” folder in the user's home folder; give its name only, not a path. The remote person may have to accept it; read_chat shows progress. Requires the send-and-save-files permission.",
+             properties: [("name", string("File name inside the send folder."))], required: ["name"]),
+        tool("save_file", "Save received file",
+             "Saves a file that the other computer offered in the chat into the “MacViewer Received” folder in the user's home folder and returns its path. Give the name when several files are offered. Requires the send-and-save-files permission.",
+             properties: [("name", string("Name of the offered file. Optional when only one is offered."))]),
         tool("send_chat", "Send chat message", "Sends a chat message to the person at the remote computer. Requires the view-screen permission.",
              properties: [("text", string("Message."))], required: ["text"]),
         tool("read_chat", "Read chat", "Returns recent chat messages from this session. Requires the view-screen permission.",

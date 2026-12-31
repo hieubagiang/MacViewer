@@ -415,6 +415,12 @@
 "Only while Control is switched on in the session window." = "Only while Control is switched on in the session window.";
 "Agents can connect and disconnect" = "Agents can connect and disconnect";
 "Uses the password the agent gives, or one saved in Keychain." = "Uses the password the agent gives, or one saved in Keychain.";
+"Agents can send and save files" = "Agents can send and save files";
+"Sends only from “MacViewer Send” and saves only to “MacViewer Received” in your home folder." = "Sends only from “MacViewer Send” and saves only to “MacViewer Received” in your home folder.";
+"Open send folder" = "Open send folder";
+"Open received folder" = "Open received folder";
+"Agents can turn Control and clipboard sharing on or off" = "Agents can turn Control and clipboard sharing on or off";
+"Includes turning Control back on after you chose View only. Stop still blocks every agent." = "Includes turning Control back on after you chose View only. Stop still blocks every agent.";
 "Ask me before a new agent acts" = "Ask me before a new agent acts";
 "Forget" = "Forget";
 "Add to all detected apps" = "Add to all detected apps";

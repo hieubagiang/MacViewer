@@ -184,6 +184,16 @@ Tools: `session_status`, `screenshot`, `click`, `move_mouse`, `drag`, `scroll`,
 - Agents can see the screen, read chat and read the clipboard only while screen
   viewing is allowed; writing the clipboard also needs **Control**. **Stop** blocks
   every agent action except reading the session status until the session ends.
+- An assistant can send and save files only when you turn on **Agents can send and
+  save files** (off by default). It sends only files placed directly in the
+  `MacViewer Send` folder and saves only into `MacViewer Received`, both in your home
+  folder. The person at the other computer may have to accept a file, or send one
+  from the chat. The send folder prevents sending the wrong file; it does not contain
+  an assistant that can already copy files on your Mac.
+- The `zoom` tool returns part of the screen at full resolution for reading small text.
+- With **Agents can turn Control and clipboard sharing on or off** (off by default),
+  an assistant can switch both, even after you chose View only. **Stop** blocks it and
+  turns off clipboard sharing that the assistant had turned on.
 - MacViewer asks before a new agent acts. While an agent is controlling the
   computer, the session window shows **AI is controlling · Stop**.
 - Before changing an app's config file, MacViewer saves a `.macviewer-backup`

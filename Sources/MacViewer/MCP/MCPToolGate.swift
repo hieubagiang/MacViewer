@@ -9,6 +9,8 @@ import Foundation
 /// - Screen/read tools need the “view screen” permission.
 /// - Input and remote-clipboard writes need the “control” permission.
 /// - Connection tools need the “start/end connections” permission.
+/// - Sending or saving files needs the “send and save files” permission.
+/// - Switching Control or clipboard sharing needs its own permission.
 /// - While the local user has pressed Stop, every tool except `session_status`
 ///   is refused until the remote session ends.
 enum MCPToolGate {
@@ -16,12 +18,14 @@ enum MCPToolGate {
         var screen = false
         var input = false
         var connect = false
+        var files = false
+        var switches = false
         var stoppedForSession = false
     }
 
     static let alwaysAllowed: Set<String> = ["session_status"]
     /// Tools that read remote content (screens, chat transcript, clipboard).
-    static let readTools: Set<String> = ["screenshot", "read_chat", "get_clipboard"]
+    static let readTools: Set<String> = ["screenshot", "zoom", "read_chat", "get_clipboard"]
     /// Tools that act on the session view or the remote person.
     static let viewTools: Set<String> = ["select_monitor", "send_chat"]
     /// Tools that inject input into the remote computer.
@@ -31,10 +35,16 @@ enum MCPToolGate {
     /// Tools that write the shared clipboard on the remote computer.
     static let clipboardWriteTools: Set<String> = ["set_clipboard"]
     static let connectionTools: Set<String> = ["connect", "disconnect"]
+    /// Tools that copy files between this Mac and the remote computer.
+    static let fileTools: Set<String> = ["send_file", "save_file"]
+    /// Tools that change what the session allows.
+    static let switchTools: Set<String> = ["set_session_options"]
 
     static let screenDenied = "Viewing the screen is turned off in MacViewer › Settings › AI Agents."
     static let inputDenied = "Controlling the remote computer is turned off in MacViewer › Settings › AI Agents."
     static let connectDenied = "Starting or ending connections is turned off. The user can allow it in MacViewer › Settings › AI Agents."
+    static let filesDenied = "Sending and saving files is turned off. The user can allow it in MacViewer › Settings › AI Agents."
+    static let switchDenied = "Switching Control and clipboard sharing is turned off. The user can allow it in MacViewer › Settings › AI Agents."
     static let stoppedForSession = "The user stopped AI agents for this session. They stay stopped until the session ends."
 
     /// Returns the user-facing refusal for `tool`, or nil when it may run.
@@ -49,6 +59,12 @@ enum MCPToolGate {
         }
         if connectionTools.contains(tool) {
             return permissions.connect ? nil : connectDenied
+        }
+        if fileTools.contains(tool) {
+            return permissions.files ? nil : filesDenied
+        }
+        if switchTools.contains(tool) {
+            return permissions.switches ? nil : switchDenied
         }
         return nil
     }
@@ -75,6 +91,18 @@ struct MCPClientScale: Sendable {
         let scale = scale(for: session)
         return (min(max(0, Int((Double(x) / scale).rounded())), max(0, imageWidth - 1)),
                 min(max(0, Int((Double(y) / scale).rounded())), max(0, imageHeight - 1)))
+    }
+
+    /// The part of the screen, in frame pixels, covered by a region given in that
+    /// client's screenshot pixels. Nil when nothing of it is on the screen.
+    func rect(x: Int, y: Int, width: Int, height: Int, imageWidth: Int, imageHeight: Int,
+              session: UUID) -> CGRect? {
+        guard width > 0, height > 0 else { return nil }
+        let scale = scale(for: session)
+        let region = CGRect(x: Double(x) / scale, y: Double(y) / scale,
+                            width: Double(width) / scale, height: Double(height) / scale).integral
+        let visible = region.intersection(CGRect(x: 0, y: 0, width: imageWidth, height: imageHeight))
+        return visible.isNull || visible.isEmpty ? nil : visible
     }
 }
 

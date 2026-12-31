@@ -180,6 +180,15 @@ claude mcp add --scope user macviewer -- /Applications/MacViewer.app/Contents/Ma
 - Trợ lý chỉ xem được màn hình, đọc chat và đọc clipboard khi bạn cho phép xem màn hình;
   muốn trợ lý ghi clipboard thì phải bật **Điều khiển**. Bấm **Dừng** sẽ chặn mọi thao tác
   của trợ lý (trừ xem trạng thái phiên) cho tới khi phiên kết thúc.
+- Trợ lý chỉ gửi và lưu được file khi bạn bật **Trợ lý được gửi và lưu file** (mặc
+  định tắt). Nó chỉ gửi file nằm ngay trong thư mục `MacViewer Send` và chỉ lưu vào
+  `MacViewer Received` ở thư mục người dùng. Người ở máy kia có thể phải bấm nhận
+  hoặc tự gửi file từ khung chat. Thư mục gửi để tránh gửi nhầm, không phải rào chắn
+  với trợ lý vốn đã chép được file trên máy Mac.
+- Công cụ `zoom` trả một vùng màn hình ở độ phân giải gốc để đọc chữ nhỏ.
+- Khi bật **Trợ lý được bật, tắt Điều khiển và chia sẻ clipboard** (mặc định tắt),
+  trợ lý tự chuyển được hai công tắc này, kể cả sau khi bạn chọn Chỉ xem. Bấm
+  **Dừng** chặn trợ lý và tắt phần chia sẻ clipboard do trợ lý bật.
 - MacViewer hỏi bạn trước khi một trợ lý mới thao tác. Khi trợ lý đang điều khiển,
   cửa sổ phiên hiện **AI đang điều khiển · Dừng**.
 - Trước khi sửa tệp cấu hình của ứng dụng, MacViewer lưu một bản `.macviewer-backup`.

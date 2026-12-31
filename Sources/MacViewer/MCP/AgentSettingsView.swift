@@ -21,6 +21,11 @@ struct AgentSettingsView: View {
         let clients: [String]
     }
 
+    private func open(_ folder: URL) {
+        MCPSendFolder.create(folder)
+        NSWorkspace.shared.open(folder)
+    }
+
     var body: some View {
         Form {
             Section {
@@ -44,6 +49,17 @@ struct AgentSettingsView: View {
                     .font(.caption).foregroundColor(.secondary)
                 Toggle("Agents can connect and disconnect", isOn: $agents.allowConnect)
                 Text("Uses the password the agent gives, or one saved in Keychain.")
+                    .font(.caption).foregroundColor(.secondary)
+                Toggle("Agents can send and save files", isOn: $agents.allowFiles)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Sends only from “MacViewer Send” and saves only to “MacViewer Received” in your home folder.")
+                        .font(.caption).foregroundColor(.secondary)
+                    Spacer()
+                    Button("Open send folder") { open(agents.sendFolder) }.controlSize(.small)
+                    Button("Open received folder") { open(agents.receivedFolder) }.controlSize(.small)
+                }
+                Toggle("Agents can turn Control and clipboard sharing on or off", isOn: $agents.allowSwitches)
+                Text("Includes turning Control back on after you chose View only. Stop still blocks every agent.")
                     .font(.caption).foregroundColor(.secondary)
                 Toggle("Ask me before a new agent acts", isOn: $agents.askFirst)
                 if !agents.trustedClients.isEmpty {

@@ -415,6 +415,12 @@
 "Only while Control is switched on in the session window." = "Chỉ khi bạn đã bật Điều khiển trong cửa sổ phiên kết nối.";
 "Agents can connect and disconnect" = "Trợ lý được kết nối và ngắt kết nối";
 "Uses the password the agent gives, or one saved in Keychain." = "Dùng mật khẩu trợ lý cung cấp, hoặc mật khẩu đã lưu trong Keychain.";
+"Agents can send and save files" = "Trợ lý được gửi và lưu file";
+"Sends only from “MacViewer Send” and saves only to “MacViewer Received” in your home folder." = "Chỉ gửi từ thư mục “MacViewer Send” và chỉ lưu vào “MacViewer Received” ở thư mục người dùng.";
+"Open send folder" = "Mở thư mục gửi";
+"Open received folder" = "Mở thư mục nhận";
+"Agents can turn Control and clipboard sharing on or off" = "Trợ lý được bật, tắt Điều khiển và chia sẻ clipboard";
+"Includes turning Control back on after you chose View only. Stop still blocks every agent." = "Kể cả bật lại Điều khiển sau khi bạn chọn Chỉ xem. Nút Dừng vẫn chặn mọi trợ lý.";
 "Ask me before a new agent acts" = "Hỏi tôi trước khi một trợ lý mới thao tác";
 "Forget" = "Quên";
 "Add to all detected apps" = "Thêm vào mọi ứng dụng tìm thấy";

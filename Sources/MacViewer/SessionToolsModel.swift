@@ -282,20 +282,29 @@ final class SessionToolsModel: ObservableObject {
         guard isActive, let fileActions else { return }
         let token = generation
         for url in urls where !url.hasDirectoryPath {
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
-            Task { [weak self] in
-                do {
-                    let id = try await fileActions.send(url)
-                    guard let self, generation == token else { return }
-                    transfers[id] = SessionFileTransfer(id: id, name: url.lastPathComponent, size: size,
-                                                        isOutgoing: true, state: .waiting)
-                    append(url.lastPathComponent, outgoing: true, transferID: id)
-                    replayEarlyFileEvent(id)
-                } catch {
-                    guard let self, generation == token else { return }
-                    errorMessage = "The file could not be sent."
-                }
-            }
+            Task { [weak self] in _ = await self?.offer(url, using: fileActions, token: token) }
+        }
+    }
+
+    /// Offers one file and returns its transfer ID, or nil when it was not sent.
+    func sendFile(_ url: URL) async -> String? {
+        guard isActive, let fileActions else { return nil }
+        return await offer(url, using: fileActions, token: generation)
+    }
+
+    private func offer(_ url: URL, using actions: SessionFileActions, token: UUID) async -> String? {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        do {
+            let id = try await actions.send(url)
+            guard generation == token else { return nil }
+            transfers[id] = SessionFileTransfer(id: id, name: url.lastPathComponent, size: size,
+                                                isOutgoing: true, state: .waiting)
+            append(url.lastPathComponent, outgoing: true, transferID: id)
+            replayEarlyFileEvent(id)
+            return id
+        } catch {
+            if generation == token { errorMessage = "The file could not be sent." }
+            return nil
         }
     }
 
@@ -308,8 +317,15 @@ final class SessionToolsModel: ObservableObject {
 
     /// Saves an offered file into the remembered folder; asks for it the first time.
     func saveFile(_ id: String) {
-        guard isActive, let fileActions, let transfer = transfers[id], transfer.state == .offered else { return }
+        guard isActive, transfers[id]?.state == .offered else { return }
         guard let folder = ReceivedFilesFolder.current() ?? ReceivedFilesFolder.choose() else { return }
+        saveFile(id, into: folder)
+    }
+
+    /// Accepts an offered file into `folder` without asking; returns where it is written.
+    @discardableResult
+    func saveFile(_ id: String, into folder: URL) -> URL? {
+        guard isActive, let fileActions, let transfer = transfers[id], transfer.state == .offered else { return nil }
         let destination = ReceivedFilesFolder.uniqueURL(for: transfer.name, in: folder)
         transfers[id]?.state = .transferring
         transfers[id]?.location = destination
@@ -321,6 +337,7 @@ final class SessionToolsModel: ObservableObject {
                 transfers[id]?.state = .failed("The file could not be saved.")
             }
         }
+        return destination
     }
 
     func cancelFile(_ id: String) {

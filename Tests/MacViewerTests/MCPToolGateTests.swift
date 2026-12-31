@@ -5,14 +5,17 @@ import Testing
 
 struct MCPToolGateTests {
     private func permissions(screen: Bool = false, input: Bool = false,
-                             connect: Bool = false, stopped: Bool = false) -> MCPToolGate.Permissions {
-        .init(screen: screen, input: input, connect: connect, stoppedForSession: stopped)
+                             connect: Bool = false, files: Bool = false,
+                             switches: Bool = false, stopped: Bool = false) -> MCPToolGate.Permissions {
+        .init(screen: screen, input: input, connect: connect, files: files,
+              switches: switches, stoppedForSession: stopped)
     }
 
     private var allTools: [String] {
         let screen = Array(MCPToolGate.readTools) + Array(MCPToolGate.viewTools)
         let control = Array(MCPToolGate.inputTools) + Array(MCPToolGate.clipboardWriteTools)
-        return screen + control + Array(MCPToolGate.connectionTools)
+        return screen + control + Array(MCPToolGate.connectionTools) + Array(MCPToolGate.fileTools)
+            + Array(MCPToolGate.switchTools)
     }
 
     @Test("Every tool needs its own permission; session_status is always readable")
@@ -43,9 +46,28 @@ struct MCPToolGateTests {
         #expect(MCPToolGate.refusal(tool: "format_disk", permissions: allOff) == nil)
     }
 
+    @Test("Sending files needs its own permission, off unless the user turns it on")
+    func filePermission() {
+        let everythingElse = permissions(screen: true, input: true, connect: true)
+        #expect(MCPToolGate.refusal(tool: "send_file", permissions: everythingElse) == MCPToolGate.filesDenied)
+        #expect(MCPToolGate.refusal(tool: "send_file", permissions: permissions(files: true)) == nil)
+        #expect(MCPToolGate.refusal(tool: "save_file", permissions: everythingElse) == MCPToolGate.filesDenied)
+        #expect(MCPToolGate.refusal(tool: "zoom", permissions: permissions(files: true)) == MCPToolGate.screenDenied)
+        #expect(MCPToolGate.refusal(tool: "click", permissions: permissions(files: true)) == MCPToolGate.inputDenied)
+    }
+
+    @Test("Switching Control and clipboard sharing needs its own permission")
+    func switchPermission() {
+        let everythingElse = permissions(screen: true, input: true, connect: true, files: true)
+        #expect(MCPToolGate.refusal(tool: "set_session_options", permissions: everythingElse) == MCPToolGate.switchDenied)
+        #expect(MCPToolGate.refusal(tool: "set_session_options", permissions: permissions(switches: true)) == nil)
+        #expect(MCPToolGate.refusal(tool: "click", permissions: permissions(switches: true)) == MCPToolGate.inputDenied)
+    }
+
     @Test("Stop refuses every tool except session_status for the rest of the session")
     func stickyStop() {
-        let stopped = permissions(screen: true, input: true, connect: true, stopped: true)
+        let stopped = permissions(screen: true, input: true, connect: true, files: true,
+                                  switches: true, stopped: true)
         for tool in allTools {
             #expect(MCPToolGate.refusal(tool: tool, permissions: stopped) == MCPToolGate.stoppedForSession, "\(tool)")
         }
@@ -75,6 +97,23 @@ struct MCPClientScaleTests {
         scales.record(.nan, for: first)
         scales.record(-2, for: second)
         #expect(scales.scale(for: first) == 1.0 && scales.scale(for: second) == 1.0)
+    }
+}
+
+struct MCPZoomRegionTests {
+    @Test("A region given in screenshot pixels maps to the remote pixels inside the screen")
+    func regions() {
+        var scales = MCPClientScale()
+        let client = UUID()
+        scales.record(0.5, for: client)
+        func rect(_ x: Int, _ y: Int, _ width: Int, _ height: Int) -> CGRect? {
+            scales.rect(x: x, y: y, width: width, height: height, imageWidth: 2000, imageHeight: 1000, session: client)
+        }
+        #expect(rect(100, 50, 200, 100) == CGRect(x: 200, y: 100, width: 400, height: 200))
+        #expect(rect(900, 450, 500, 500) == CGRect(x: 1800, y: 900, width: 200, height: 100)) // clamped
+        #expect(rect(-10, -10, 60, 60) == CGRect(x: 0, y: 0, width: 100, height: 100))
+        #expect(rect(1000, 0, 10, 10) == nil)  // right of the screen
+        #expect(rect(0, 0, 0, 10) == nil && rect(0, 0, 10, -5) == nil)
     }
 }
 
@@ -124,5 +163,27 @@ struct MCPApprovalQueueTests {
         #expect(queue.cancel { _ in true } == [second])
         #expect(queue.pending == nil && queue.isEmpty)
         #expect(queue.cancel { _ in true }.isEmpty)
+    }
+}
+
+struct MCPSendFolderTests {
+    @Test("Only a regular file directly inside the folder can be named")
+    func onlyFilesInside() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("MacViewer-send-\(UUID().uuidString)")
+        let folder = root.appendingPathComponent("send")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("sub"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let secret = root.appendingPathComponent("secret.txt")
+        for file in [secret, folder.appendingPathComponent("kvdebug.cmd"),
+                     folder.appendingPathComponent("sub/inner.txt"), folder.appendingPathComponent(".hidden")] {
+            try Data("x".utf8).write(to: file)
+        }
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("link.txt"), withDestinationURL: secret)
+
+        #expect(MCPSendFolder.file(named: "kvdebug.cmd", in: folder)?.lastPathComponent == "kvdebug.cmd")
+        for name in ["", ".", "..", ".hidden", "../secret.txt", "sub/inner.txt", secret.path, "sub",
+                     "link.txt", "missing.txt", "kvdebug.cmd\0.txt"] {
+            #expect(MCPSendFolder.file(named: name, in: folder) == nil, "\(name)")
+        }
     }
 }
